@@ -41,8 +41,20 @@ class EclipseApplication : Application() {
             appManager = AppManager(this),
             fileTransferManager = FileTransferManager(sharedRoot),
             clipboardSyncManager = clipboardSync,
-            displayWidthProvider = { resources.displayMetrics.widthPixels },
-            displayHeightProvider = { resources.displayMetrics.heightPixels },
+            displayWidthProvider = {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds.width()
+                } else {
+                    resources.displayMetrics.widthPixels
+                }
+            },
+            displayHeightProvider = {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds.height()
+                } else {
+                    resources.displayMetrics.heightPixels
+                }
+            },
             acquireMulticastLock = {
                 multicastLock?.let { lock ->
                     if (!lock.isHeld) lock.acquire()

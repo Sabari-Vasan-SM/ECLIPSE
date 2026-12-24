@@ -74,6 +74,8 @@ class ScreenCaptureService : Service() {
     private var codecThread: HandlerThread? = null
     private var codecHandler: Handler? = null
     private val bitrateController = AdaptiveBitrateController()
+    @Volatile
+    private var cachedConfigNal: ByteArray? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -206,8 +208,20 @@ class ScreenCaptureService : Service() {
 
                             val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                             val isKeyFrame = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                            if (isConfig) {
+                                cachedConfigNal = nalBytes
+                            }
+                            val payload = if (isKeyFrame && !isConfig && cachedConfigNal != null) {
+                                val cfg = cachedConfigNal!!
+                                ByteArray(cfg.size + nalBytes.size).also { combined ->
+                                    System.arraycopy(cfg, 0, combined, 0, cfg.size)
+                                    System.arraycopy(nalBytes, 0, combined, cfg.size, nalBytes.size)
+                                }
+                            } else {
+                                nalBytes
+                            }
                             nalFrameListener?.onNalFrame(
-                                data = nalBytes,
+                                data = payload,
                                 presentationTimeUs = info.presentationTimeUs,
                                 isKeyFrame = isKeyFrame,
                                 isConfig = isConfig

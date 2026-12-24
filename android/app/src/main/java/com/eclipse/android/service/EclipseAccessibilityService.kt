@@ -5,6 +5,8 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,17 +48,25 @@ class EclipseAccessibilityService : AccessibilityService() {
         return super.onUnbind(intent)
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     /**
      * Inject a single tap at normalized or absolute display coordinates (px).
      */
     fun performClick(x: Float, y: Float, durationMs: Long = 50L): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceAtLeast(10L))
-        return dispatchGesture(
-            GestureDescription.Builder().addStroke(stroke).build(),
-            null,
-            null
-        )
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        runOnMain { dispatchGesture(gesture, null, null) }
+        return true
     }
 
     /**
@@ -80,11 +90,9 @@ class EclipseAccessibilityService : AccessibilityService() {
             lineTo(endX, endY)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceAtLeast(30L))
-        return dispatchGesture(
-            GestureDescription.Builder().addStroke(stroke).build(),
-            null,
-            null
-        )
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        runOnMain { dispatchGesture(gesture, null, null) }
+        return true
     }
 
     /**
@@ -115,7 +123,8 @@ class EclipseAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        return performGlobalAction(globalAction)
+        runOnMain { performGlobalAction(globalAction) }
+        return true
     }
 
     /**

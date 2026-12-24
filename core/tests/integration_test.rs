@@ -54,9 +54,11 @@ fn loopback_pairing_control_video_file_and_revocation() {
     assert_eq!(sas_android.len(), 6);
     assert_eq!(sas_android, sas_desktop);
 
-    // Approve pairing on Android
+    // Approve pairing on both Android and Desktop
     let desktop_id = desktop.identity().device_id.clone();
+    let android_id = android.identity().device_id.clone();
     assert!(android.confirm_pairing(&desktop_id, true));
+    assert!(desktop.confirm_pairing(&android_id, true));
 
     // Both sides transition to connected
     poll_until(&android, Duration::from_secs(5), |v| v["event"] == "connected");

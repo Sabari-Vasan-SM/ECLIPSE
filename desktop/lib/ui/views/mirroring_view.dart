@@ -88,6 +88,12 @@ class _MirroringViewState extends State<MirroringView> {
     final stats = widget.controller.stats;
     final frame = widget.controller.latestFrame;
 
+    final aspectRatio = (frame != null && frame.width > 0 && frame.height > 0)
+        ? frame.width / frame.height
+        : (stats.width > 0 && stats.height > 0
+            ? stats.width / stats.height
+            : 9 / 20);
+
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -97,7 +103,7 @@ class _MirroringViewState extends State<MirroringView> {
           Expanded(
             child: Center(
               child: AspectRatio(
-                aspectRatio: stats.height > 0 ? stats.width / stats.height : 9 / 20,
+                aspectRatio: aspectRatio,
                 child: Focus(
                   focusNode: _keyboardFocus,
                   onKeyEvent: _handleKeyEvent,
@@ -106,6 +112,7 @@ class _MirroringViewState extends State<MirroringView> {
                       final size = Size(constraints.maxWidth, constraints.maxHeight);
                       return Listener(
                         key: const Key('mirror_surface'),
+                        behavior: HitTestBehavior.opaque,
                         onPointerDown: (e) {
                           _keyboardFocus.requestFocus();
                           _emitMouse(MouseEventKind.down, e.localPosition, size,
@@ -144,8 +151,17 @@ class _MirroringViewState extends State<MirroringView> {
                               width: 2,
                             ),
                           ),
-                          child: Center(
-                            child: isConnected
+                          child: isConnected &&
+                                  widget.controller.videoTextureId != null &&
+                                  widget.controller.hasDecodedFrame
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Texture(
+                                    textureId: widget.controller.videoTextureId!,
+                                  ),
+                                )
+                              : Center(
+                                  child: isConnected
                                 ? Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../bridge/eclipse_bridge.dart';
 import '../models/android_app.dart';
@@ -26,7 +28,12 @@ class EclipseController extends ChangeNotifier {
 
   final EclipseBridge bridge;
 
+  static const MethodChannel _videoChannel =
+      MethodChannel('com.eclipse.desktop/video');
+
   final List<StreamSubscription<dynamic>> _subs = [];
+  int? _videoTextureId;
+  bool _hasDecodedFrame = false;
 
   EclipseNavTab _activeTab = EclipseNavTab.devices;
   EclipseConnectionStatus _status = EclipseConnectionStatus.disconnected;
@@ -60,6 +67,8 @@ class EclipseController extends ChangeNotifier {
   StreamSettings get settings => _settings;
   StreamStats get stats => _stats;
   VideoFrameData? get latestFrame => _latestFrame;
+  int? get videoTextureId => _videoTextureId;
+  bool get hasDecodedFrame => _hasDecodedFrame;
   List<AndroidAppInfo> get installedApps => _installedApps;
   String get currentRemotePath => _currentRemotePath;
   List<RemoteFileEntry> get remoteFiles => _remoteFiles;
@@ -91,6 +100,19 @@ class EclipseController extends ChangeNotifier {
       }),
       bridge.videoFramesStream.listen((frame) {
         _latestFrame = frame;
+        if (Platform.isMacOS &&
+            _videoTextureId != null &&
+            frame.rgbaBytes.isNotEmpty) {
+          _videoChannel.invokeMethod<bool>(
+            'decodeNal',
+            {'bytes': frame.rgbaBytes},
+          ).then((_) {
+            if (!_hasDecodedFrame) {
+              _hasDecodedFrame = true;
+              notifyListeners();
+            }
+          }).catchError((_) {});
+        }
         notifyListeners();
       }),
       bridge.streamStatsStream.listen((nextStats) {
@@ -122,10 +144,22 @@ class EclipseController extends ChangeNotifier {
     await bridge.initialize();
     _pairedDevices = await bridge.getPairedDevices();
     notifyListeners();
+    if (Platform.isMacOS) {
+      _videoChannel.invokeMethod<int>('initTexture').then((id) {
+        if (id != null && id >= 0) {
+          _videoTextureId = id;
+        }
+      }).catchError((_) {
+        // Ignore in widget tests without macOS host plugin.
+      });
+    }
   }
 
   @override
   void dispose() {
+    if (Platform.isMacOS && _videoTextureId != null) {
+      _videoChannel.invokeMethod<void>('disposeTexture').catchError((_) {});
+    }
     for (final sub in _subs) {
       sub.cancel();
     }

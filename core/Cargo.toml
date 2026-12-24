@@ -10,7 +10,7 @@ name = "eclipse_core"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-tokio = { version = "1.40", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+tokio = { version = "1.40", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util", "fs"] }
 quinn = "0.11"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = "0.13"
@@ -24,6 +24,7 @@ bytes = "1.7"
 thiserror = "2.0"
 tracing = "0.1"
 jni = "0.21"
+socket2 = "0.5"
 
 [dev-dependencies]
 tempfile = "3.13"
