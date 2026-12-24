@@ -1,0 +1,44 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# Logs & local runtime databases
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# Rust (core/)
+core/target/
+**/target/
+**/*.rs.bk
+
+# Android / Gradle (android/)
+android/.gradle/
+android/local.properties
+android/**/build/
+android/**/.cxx/
+android/captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Flutter / Dart (desktop/)
+desktop/.dart_tool/
+desktop/.packages
+desktop/.flutter-plugins
+desktop/.flutter-plugins-dependencies
+desktop/build/
+desktop/.metadata
+desktop/macos/Flutter/ephemeral/
+desktop/windows/flutter/ephemeral/
+desktop/macos/Runner.xcodeproj/xcuserdata/
+desktop/macos/Runner.xcworkspace/xcuserdata/

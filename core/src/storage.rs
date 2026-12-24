@@ -17,7 +17,7 @@ pub struct PairedDevice {
 }
 
 /// Thread-safe local SQLite store for device identity, paired devices, and revocation.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct LocalStore {
     conn: Arc<Mutex<Connection>>,
 }
@@ -92,8 +92,7 @@ impl LocalStore {
             ));
         }
 
-        let device_id = uuid::Uuid::new_v4().to_string();
-        let identity = DeviceIdentity::generate(&device_id, default_device_name)?;
+        let identity = DeviceIdentity::generate(default_device_name)?;
         let now = now_unix();
 
         conn.execute(

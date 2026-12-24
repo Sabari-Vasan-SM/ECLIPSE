@@ -1,9 +1,9 @@
 use crate::error::{EclipseError, Result};
-use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair};
+use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ED25519};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 
-/// Local device cryptographic identity backed by a self-signed X.509 certificate.
+/// Local device cryptographic identity backed by an Ed25519 keypair and self-signed X.509 cert.
 /// Strictly local: no CA, no internet, no central identity provider.
 #[derive(Debug, Clone)]
 pub struct DeviceIdentity {
@@ -15,22 +15,19 @@ pub struct DeviceIdentity {
 }
 
 impl DeviceIdentity {
-    /// Generate a new self-signed ECDSA P-256 identity for the given device ID and name.
-    pub fn generate(device_id: impl Into<String>, device_name: impl Into<String>) -> Result<Self> {
-        let device_id = device_id.into();
+    /// Generate a new self-signed Ed25519 identity for the given device name.
+    /// `device_id` is the 32-char lowercase hex prefix (first 16 bytes) of the SHA-256 fingerprint.
+    pub fn generate(device_name: impl Into<String>) -> Result<Self> {
         let device_name = device_name.into();
 
-        let key_pair = KeyPair::generate()
-            .map_err(|e| EclipseError::Identity(format!("Failed to generate keypair: {e}")))?;
+        let key_pair = KeyPair::generate_for(&PKCS_ED25519)
+            .map_err(|e| EclipseError::Identity(format!("Failed to generate Ed25519 keypair: {e}")))?;
 
-        let mut params = CertificateParams::new(vec![
-            format!("{device_id}.eclipse.local"),
-            "localhost".to_string(),
-        ])
-        .map_err(|e| EclipseError::Identity(format!("Failed to create cert params: {e}")))?;
+        let mut params = CertificateParams::new(vec!["eclipse.local".to_string(), "localhost".to_string()])
+            .map_err(|e| EclipseError::Identity(format!("Failed to create cert params: {e}")))?;
 
         let mut dn = DistinguishedName::new();
-        dn.push(DnType::CommonName, &device_id);
+        dn.push(DnType::CommonName, &device_name);
         dn.push(DnType::OrganizationName, "ECLIPSE-P2P");
         params.distinguished_name = dn;
 
@@ -41,6 +38,7 @@ impl DeviceIdentity {
         let cert_der = cert.der().to_vec();
         let key_der = key_pair.serialize_der();
         let fingerprint = fingerprint_from_der(&cert_der);
+        let device_id = fingerprint[..32].to_string();
 
         Ok(Self {
             device_id,
@@ -77,26 +75,30 @@ impl DeviceIdentity {
     }
 }
 
-/// Compute lowercase hex SHA-256 fingerprint of a DER-encoded X.509 certificate.
+/// Compute lowercase hex SHA-256 fingerprint (64 hex chars / 32 bytes) of a DER-encoded X.509 certificate.
 pub fn fingerprint_from_der(cert_der: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(cert_der);
     hex::encode(hasher.finalize())
 }
 
-/// Derive a deterministic 6-digit numeric verification code from two certificate fingerprints.
-/// Order-independent so both peers compute the exact same 6-digit code during pairing.
+/// Derive a deterministic 6-digit Short Authentication String (SAS) from two hex fingerprints
+/// per docs/PROTOCOL.md §2.2:
+///   sorted_fps = min(fp_local, fp_peer) || max(fp_local, fp_peer) // raw 32-byte digests
+///   digest     = SHA256("eclipse-pairing-v1" || sorted_fps)
+///   code       = (u32_be(digest[0..4]) % 1_000_000) formatted as "%06d"
 pub fn compute_pairing_code(fp_a: &str, fp_b: &str) -> String {
-    let (first, second) = if fp_a <= fp_b {
-        (fp_a, fp_b)
+    let bytes_a = hex::decode(fp_a).unwrap_or_else(|_| fp_a.as_bytes().to_vec());
+    let bytes_b = hex::decode(fp_b).unwrap_or_else(|_| fp_b.as_bytes().to_vec());
+    let (first, second) = if bytes_a <= bytes_b {
+        (&bytes_a, &bytes_b)
     } else {
-        (fp_b, fp_a)
+        (&bytes_b, &bytes_a)
     };
     let mut hasher = Sha256::new();
-    hasher.update(b"ECLIPSE-PAIR-V1:");
-    hasher.update(first.as_bytes());
-    hasher.update(b":");
-    hasher.update(second.as_bytes());
+    hasher.update(b"eclipse-pairing-v1");
+    hasher.update(first);
+    hasher.update(second);
     let digest = hasher.finalize();
     let val = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
     format!("{val:06}")
@@ -108,9 +110,10 @@ mod tests {
 
     #[test]
     fn identity_generation_and_pairing_code_symmetry() {
-        let id1 = DeviceIdentity::generate("dev-1", "Pixel 9").unwrap();
-        let id2 = DeviceIdentity::generate("dev-2", "MacBook Pro").unwrap();
+        let id1 = DeviceIdentity::generate("Pixel 9").unwrap();
+        let id2 = DeviceIdentity::generate("MacBook Pro").unwrap();
 
+        assert_eq!(id1.device_id.len(), 32);
         assert_eq!(id1.fingerprint.len(), 64);
         assert_eq!(id2.fingerprint.len(), 64);
         assert_ne!(id1.fingerprint, id2.fingerprint);
