@@ -32,7 +32,7 @@ object ControlMessageCodec {
 
         data class KeyEvent(
             val action: String,
-            val keyCode: Int,
+            val keyCode: Long,
             val modifiers: Int,
             val text: String
         ) : IncomingControl
@@ -100,7 +100,7 @@ object ControlMessageCodec {
 
             "KeyEvent" -> IncomingControl.KeyEvent(
                 action = jsonObject["action"]?.jsonPrimitive?.content.orEmpty(),
-                keyCode = jsonObject["key_code"]?.jsonPrimitive?.intOrNull ?: 0,
+                keyCode = jsonObject["key_code"]?.jsonPrimitive?.longOrNull ?: 0L,
                 modifiers = jsonObject["modifiers"]?.jsonPrimitive?.intOrNull ?: 0,
                 text = jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
             )

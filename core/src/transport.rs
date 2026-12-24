@@ -74,8 +74,30 @@ pub fn create_server_endpoint(
     let mut server_config = ServerConfig::with_crypto(Arc::new(quic_tls));
     server_config.transport_config(default_transport_config());
 
-    Endpoint::server(server_config, bind_addr)
-        .map_err(|e| EclipseError::Transport(format!("Failed to bind QUIC server: {e}")))
+    if bind_addr.is_ipv6() {
+        let sock = socket2::Socket::new(
+            socket2::Domain::IPV6,
+            socket2::Type::DGRAM,
+            Some(socket2::Protocol::UDP),
+        )
+        .map_err(|e| EclipseError::Transport(format!("Failed to create IPv6 UDP socket: {e}")))?;
+        let _ = sock.set_only_v6(false);
+        sock.set_nonblocking(true)
+            .map_err(|e| EclipseError::Transport(format!("Failed to set nonblocking: {e}")))?;
+        sock.bind(&bind_addr.into())
+            .map_err(|e| EclipseError::Transport(format!("Failed to bind dual-stack QUIC server: {e}")))?;
+        let std_sock: std::net::UdpSocket = sock.into();
+        Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(server_config),
+            std_sock,
+            Arc::new(quinn::TokioRuntime),
+        )
+        .map_err(|e| EclipseError::Transport(format!("Failed to create dual-stack QUIC server: {e}")))
+    } else {
+        Endpoint::server(server_config, bind_addr)
+            .map_err(|e| EclipseError::Transport(format!("Failed to bind QUIC server: {e}")))
+    }
 }
 
 /// Build a QUIC client endpoint bound to `bind_addr` (use `0.0.0.0:0` for ephemeral port).

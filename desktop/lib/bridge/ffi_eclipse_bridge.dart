@@ -175,16 +175,27 @@ class FfiEclipseBridge implements EclipseBridge {
       libName = 'libeclipse_core.so';
     }
 
-    try {
-      final lib = DynamicLibrary.open(libName);
-      return FfiEclipseBridge._(
-        lib,
-        storageDir,
-        deviceName,
-      );
-    } catch (_) {
-      return null;
+    final candidates = <String>[
+      if (Platform.isMacOS)
+        '${File(Platform.resolvedExecutable).parent.parent.path}/Frameworks/$libName',
+      if (Platform.isWindows)
+        '${File(Platform.resolvedExecutable).parent.path}\\$libName',
+      libName,
+    ];
+
+    for (final path in candidates) {
+      try {
+        final lib = DynamicLibrary.open(path);
+        return FfiEclipseBridge._(
+          lib,
+          storageDir,
+          deviceName,
+        );
+      } catch (_) {
+        // Try next candidate path.
+      }
     }
+    return null;
   }
 
   final DynamicLibrary _lib;
@@ -298,6 +309,10 @@ class FfiEclipseBridge implements EclipseBridge {
     await _notificationsController.close();
   }
 
+  int _frameCountWindow = 0;
+  int _byteCountWindow = 0;
+  DateTime _lastStatsAt = DateTime.now();
+
   void _drainNativeQueues() {
     final eng = _engine;
     if (eng == null || eng == nullptr) return;
@@ -317,7 +332,9 @@ class FfiEclipseBridge implements EclipseBridge {
     }
 
     // Drain latest video frames.
-    for (var i = 0; i < 4; i++) {
+    int lastWidth = 0;
+    int lastHeight = 0;
+    for (var i = 0; i < 16; i++) {
       final framePtr = _pollVideoFrame(eng);
       if (framePtr == nullptr) break;
       try {
@@ -326,6 +343,10 @@ class FfiEclipseBridge implements EclipseBridge {
         final copy = len > 0 && frame.dataPtr != nullptr
             ? Uint8List.fromList(frame.dataPtr.asTypedList(len))
             : Uint8List(0);
+        lastWidth = frame.width;
+        lastHeight = frame.height;
+        _frameCountWindow++;
+        _byteCountWindow += len;
         _framesController.add(
           VideoFrameData(
             width: frame.width,
@@ -337,6 +358,25 @@ class FfiEclipseBridge implements EclipseBridge {
       } finally {
         _freeVideoFrame(framePtr);
       }
+    }
+
+    final now = DateTime.now();
+    final elapsedMs = now.difference(_lastStatsAt).inMilliseconds;
+    if (elapsedMs >= 500 && _frameCountWindow > 0) {
+      final fps = (_frameCountWindow * 1000 / elapsedMs).round();
+      final kbps = ((_byteCountWindow * 8) / elapsedMs).round();
+      _statsController.add(
+        StreamStats(
+          currentFps: fps,
+          bitrateKbps: kbps,
+          rttMs: 0,
+          width: lastWidth > 0 ? lastWidth : 1080,
+          height: lastHeight > 0 ? lastHeight : 2400,
+        ),
+      );
+      _frameCountWindow = 0;
+      _byteCountWindow = 0;
+      _lastStatsAt = now;
     }
   }
 

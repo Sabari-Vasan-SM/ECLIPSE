@@ -226,18 +226,27 @@ impl EclipseEngine {
         self.stop_server();
         let _guard = self.runtime.enter();
 
-        let bind_addr: SocketAddr = format!("0.0.0.0:{preferred_port}")
+        let dual_addr: SocketAddr = format!("[::]:{preferred_port}")
+            .parse()
+            .map_err(|e| EclipseError::InvalidArgument(format!("Invalid port: {e}")))?;
+        let v4_addr: SocketAddr = format!("0.0.0.0:{preferred_port}")
             .parse()
             .map_err(|e| EclipseError::InvalidArgument(format!("Invalid port: {e}")))?;
 
-        let endpoint = match create_server_endpoint(bind_addr, &self.identity, TrustPolicy::Pairing) {
-            Ok(ep) => ep,
-            Err(_) if preferred_port != 0 => {
-                let fallback: SocketAddr = "0.0.0.0:0".parse().unwrap();
-                create_server_endpoint(fallback, &self.identity, TrustPolicy::Pairing)?
-            }
-            Err(e) => return Err(e),
-        };
+        let endpoint = create_server_endpoint(dual_addr, &self.identity, TrustPolicy::Pairing)
+            .or_else(|_| create_server_endpoint(v4_addr, &self.identity, TrustPolicy::Pairing))
+            .or_else(|e| {
+                if preferred_port != 0 {
+                    let fallback_v6: SocketAddr = "[::]:0".parse().unwrap();
+                    let fallback_v4: SocketAddr = "0.0.0.0:0".parse().unwrap();
+                    create_server_endpoint(fallback_v6, &self.identity, TrustPolicy::Pairing)
+                        .or_else(|_| {
+                            create_server_endpoint(fallback_v4, &self.identity, TrustPolicy::Pairing)
+                        })
+                } else {
+                    Err(e)
+                }
+            })?;
 
         let local_port = endpoint
             .local_addr()
@@ -453,7 +462,11 @@ impl EclipseEngine {
             .map_err(|e| EclipseError::InvalidArgument(format!("Invalid IP '{host}': {e}")))?;
         let remote_addr = SocketAddr::new(ip, port);
 
-        let bind_addr: SocketAddr = "0.0.0.0:0".parse().unwrap();
+        let bind_addr: SocketAddr = if remote_addr.is_ipv6() {
+            "[::]:0".parse().unwrap()
+        } else {
+            "0.0.0.0:0".parse().unwrap()
+        };
         let endpoint = create_client_endpoint(bind_addr, &self.identity, TrustPolicy::Pairing)?;
 
         let store = self.store.clone();
@@ -462,6 +475,7 @@ impl EclipseEngine {
         let events = self.events.clone();
         let video_frames = self.video_frames.clone();
         let active_session = self.active_session.clone();
+        let pending_pairing = self.pending_pairing.clone();
         let expected_id = expected_device_id.map(|s| s.to_string());
 
         self.runtime.spawn(async move {
@@ -592,6 +606,15 @@ impl EclipseEngine {
                     return;
                 }
 
+                let (tx, rx) = oneshot::channel::<bool>();
+                {
+                    let mut guard = pending_pairing.lock().unwrap();
+                    *guard = Some(PendingPairing {
+                        device_id: peer_device_id.clone(),
+                        tx,
+                    });
+                }
+
                 Self::push_event(
                     &events,
                     "pairing_required",
@@ -603,7 +626,27 @@ impl EclipseEngine {
                     }),
                 );
 
-                match read_control_message(&mut recv).await {
+                let local_fut = async {
+                    tokio::time::timeout(std::time::Duration::from_secs(60), rx)
+                        .await
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .unwrap_or(false)
+                };
+                let remote_fut = async { read_control_message(&mut recv).await };
+                let (local_ok, remote_msg) = tokio::join!(local_fut, remote_fut);
+
+                if !local_ok {
+                    Self::push_event(
+                        &events,
+                        "disconnected",
+                        json!({"device_id": peer_device_id, "reason": "Pairing rejected locally"}),
+                    );
+                    conn.close(0u32.into(), b"pairing_rejected");
+                    return;
+                }
+
+                match remote_msg {
                     Ok(Some(ControlMessage::PairResponse { accepted: true, .. })) => {
                         let _ = store.upsert_paired_device(&peer_device_id, &peer_device_name, &peer_fp);
                     }

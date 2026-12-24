@@ -48,9 +48,14 @@ class MainActivity : ComponentActivity() {
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             val metrics = resources.displayMetrics
+            val rawW = metrics.widthPixels
+            val rawH = metrics.heightPixels
+            val scale = minOf(1f, 1920f / maxOf(rawW, rawH))
+            val capW = ((rawW * scale).toInt() and 1.inv()).coerceAtLeast(320)
+            val capH = ((rawH * scale).toInt() and 1.inv()).coerceAtLeast(320)
             val config = ScreenCaptureService.CaptureConfig(
-                width = metrics.widthPixels.coerceAtMost(1920),
-                height = metrics.heightPixels.coerceAtMost(1080),
+                width = capW,
+                height = capH,
                 dpi = metrics.densityDpi,
                 fps = 60,
                 bitrateBps = 6_000_000

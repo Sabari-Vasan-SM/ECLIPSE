@@ -247,7 +247,10 @@ class EclipseSessionManager(
                 var drained = 0
                 while (drained < 32) {
                     val raw = transport.pollEvent(handle) ?: break
-                    handleNativeEvent(handle, raw)
+                    runCatching { handleNativeEvent(handle, raw) }
+                        .onFailure { err ->
+                            android.util.Log.e("ECLIPSE", "handleNativeEvent error", err)
+                        }
                     drained++
                 }
                 delay(if (drained > 0) 2L else 12L)
@@ -275,6 +278,7 @@ class EclipseSessionManager(
                     pairedDevices = parsePairedDevices(handle)
                 )
                 clipboardSyncManager?.start()
+                ScreenCaptureService.instance?.requestKeyFrame()
             }
 
             "disconnected" -> {
@@ -453,17 +457,20 @@ class EclipseSessionManager(
             return
         }
         if (msg.action == "down") {
+            val hasModifier = (msg.modifiers and (ProtocolConstants.MOD_CTRL or ProtocolConstants.MOD_ALT or ProtocolConstants.MOD_META)) != 0
             val shortcut = when {
                 (msg.modifiers and ProtocolConstants.MOD_CTRL) != 0 && msg.text.equals("c", true) -> "ctrl+c"
                 (msg.modifiers and ProtocolConstants.MOD_CTRL) != 0 && msg.text.equals("v", true) -> "ctrl+v"
                 (msg.modifiers and ProtocolConstants.MOD_CTRL) != 0 && msg.text.equals("x", true) -> "ctrl+x"
                 (msg.modifiers and ProtocolConstants.MOD_CTRL) != 0 && msg.text.equals("a", true) -> "ctrl+a"
-                msg.keyCode == 67 -> "backspace"
-                msg.keyCode == 111 -> "escape"
+                msg.keyCode == 67L || msg.keyCode == 8L || msg.keyCode == 0x100000008L -> "backspace"
+                msg.keyCode == 111L || msg.keyCode == 27L || msg.keyCode == 0x10000001bL -> "escape"
                 else -> null
             }
             if (shortcut != null) {
                 acc.handleShortcut(shortcut)
+            } else if (!hasModifier && msg.text.isNotEmpty() && msg.text.all { !it.isISOControl() }) {
+                acc.injectText(msg.text)
             }
         }
     }
