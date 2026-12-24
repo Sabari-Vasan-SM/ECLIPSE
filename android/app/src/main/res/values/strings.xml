@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">ECLIPSE</string>
+    <string name="accessibility_service_label">ECLIPSE Remote Input</string>
+    <string name="accessibility_service_description">Allows your paired local desktop over Wi-Fi to inject mouse clicks, drags, scrolls, keyboard text, and navigation actions. All data stays strictly on your local network.</string>
+    <string name="notification_listener_label">ECLIPSE Notification Sync</string>
+    <string name="capture_notification_channel_name">Screen Mirroring</string>
+    <string name="capture_notification_channel_desc">Active local Wi-Fi screen streaming to paired desktop</string>
+    <string name="capture_notification_title">ECLIPSE Screen Mirroring Active</string>
+    <string name="capture_notification_text">Streaming locally to paired desktop</string>
+    <string name="stop_streaming">Stop</string>
+</resources>
